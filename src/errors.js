@@ -1,4 +1,7 @@
-import core from "@actions/core";
+/**
+ * @typedef Cause
+ * @property {Error[]} [values] - Caught exceptions.
+ */
 
 /**
  * SlackError is a custom error wrapper for known errors of Slack GitHub Action.
@@ -6,11 +9,11 @@ import core from "@actions/core";
 export default class SlackError extends Error {
   /**
    * @typedef Options
-   * @property {Error} [cause] - thrown exception of this error.
+   * @property {Cause} [cause] - Reason for an error.
    */
 
   /**
-   * @param {core} _core - GitHub Actions core utilities.
+   * @param {typeof import("@actions/core")} _core - GitHub Actions core utilities.
    * @param {any} error - The error message to throw.
    * @param {Options} options - configurations of erroring.
    */

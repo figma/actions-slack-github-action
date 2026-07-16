@@ -1,6 +1,6 @@
-import core from "@actions/core";
 import webapi from "@slack/web-api";
-import axios from "axios";
+import webhook from "@slack/webhook";
+import packageJson from "../package.json" with { type: "json" };
 import Content from "./content.js";
 import SlackError from "./errors.js";
 import Logger from "./logger.js";
@@ -44,11 +44,11 @@ export default class Config {
    * @property {boolean} errors - If the job should exit after errors or succeed.
    * @property {string?} method - The Slack API method to call.
    * @property {string?} payload - Request contents from the provided input.
-   * @property {string?} payloadDelimiter - Seperators of nested attributes.
+   * @property {string?} payloadDelimiter - Separators of nested attributes.
    * @property {string?} payloadFilePath - Location of a JSON request payload.
    * @property {boolean} payloadTemplated - If templated values are replaced.
    * @property {string?} proxy - An optional proxied connection for requests.
-   * @property {Retries} retries - The retries method to use for failed requests.
+   * @property {string} retries - The retries method to use for failed requests.
    * @property {string?} token - The authentication value used with the Slack API.
    * @property {string?} webhook - A location for posting request payloads.
    * @property {string?} webhookType - Posting method to use with the webhook.
@@ -60,18 +60,13 @@ export default class Config {
   inputs;
 
   /**
-   * @type {import("axios").AxiosStatic} - The axios client.
-   */
-  axios;
-
-  /**
    * @type {Content} - The parsed payload data to send.
    */
   content;
 
   /**
    * Shared utilities specific to the GitHub action workflow.
-   * @type {import("@actions/core")}
+   * @type {typeof import("@actions/core")}
    */
   core;
 
@@ -82,9 +77,14 @@ export default class Config {
   logger;
 
   /**
-   * @type {import("@slack/web-api")} - Slack API client.
+   * @type {typeof import("@slack/web-api")} - Slack API client.
    */
   webapi;
+
+  /**
+   * @type {typeof import("@slack/webhook")} - Slack webhook client.
+   */
+  webhook;
 
   /**
    * Gather values from the job inputs and use defaults or error for the missing
@@ -94,13 +94,13 @@ export default class Config {
    * kept for later use.
    *
    * @constructor
-   * @param {core} core - GitHub Actions core utilities.
+   * @param {typeof import("@actions/core")} core - GitHub Actions core utilities.
    */
   constructor(core) {
-    this.axios = axios;
     this.core = core;
     this.logger = new Logger(core).logger;
     this.webapi = webapi;
+    this.webhook = webhook;
     this.inputs = {
       api: core.getInput("api"),
       errors: core.getBooleanInput("errors"),
@@ -120,6 +120,7 @@ export default class Config {
         core.getInput("webhook") || process.env.SLACK_WEBHOOK_URL || null,
       webhookType: core.getInput("webhook-type"),
     };
+    this.instrument();
     this.mask();
     this.validate(core);
     core.debug(`Gathered action inputs: ${JSON.stringify(this.inputs)}`);
@@ -128,22 +129,36 @@ export default class Config {
   }
 
   /**
+   * Add user agent metadata for instrumentation.
+   */
+  instrument() {
+    this.webapi.addAppMetadata({
+      name: packageJson.name,
+      version: packageJson.version,
+    });
+    this.webhook.addAppMetadata({
+      name: packageJson.name,
+      version: packageJson.version,
+    });
+  }
+
+  /**
    * Hide secret values provided in the inputs from appearing.
    */
   mask() {
     if (this.inputs.token) {
-      core.debug("Setting the provided token as a secret variable.");
-      core.setSecret(this.inputs.token);
+      this.core.debug("Setting the provided token as a secret variable.");
+      this.core.setSecret(this.inputs.token);
     }
     if (this.inputs.webhook) {
-      core.debug("Setting the provided webhook as a secret variable.");
-      core.setSecret(this.inputs.webhook);
+      this.core.debug("Setting the provided webhook as a secret variable.");
+      this.core.setSecret(this.inputs.webhook);
     }
   }
 
   /**
    * Confirm the configurations are correct enough to continue.
-   * @param {core} core - GitHub Actions core utilities.
+   * @param {typeof import("@actions/core")} core - GitHub Actions core utilities.
    */
   validate(core) {
     switch (this.inputs.retries.trim().toUpperCase()) {

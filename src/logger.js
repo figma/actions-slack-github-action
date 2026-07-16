@@ -3,7 +3,7 @@ import { LogLevel } from "@slack/logger";
 /**
  * The Logger class creates a Logger to output debug messages and errors.
  *
- * @see {@link https://tools.slack.dev/node-slack-sdk/web-api/#logging}
+ * @see {@link https://docs.slack.dev/tools/node-slack-sdk/web-api/#logging}
  */
 export default class Logger {
   /**
@@ -14,7 +14,7 @@ export default class Logger {
 
   /**
    * Shared utilities specific to the GitHub action workflow.
-   * @param {import("@actions/core")} core - GitHub Actions core utilities.
+   * @param {typeof import("@actions/core")} core - GitHub Actions core utilities.
    */
   constructor(core) {
     this.logger = {

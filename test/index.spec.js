@@ -1,7 +1,6 @@
 import fs from "node:fs";
-import core from "@actions/core";
 import webapi from "@slack/web-api";
-import axios, { AxiosError } from "axios";
+import webhook from "@slack/webhook";
 import sinon from "sinon";
 
 /**
@@ -21,21 +20,6 @@ import sinon from "sinon";
  */
 export class Mock {
   /**
-   * @typedef Errors - A collection of mocked errors to use in tests.
-   * @prop {Object.<string, AxiosError>} axios - The mocked axios errors.
-   */
-
-  /**
-   * The mocked errors.
-   * @type {Errors}
-   */
-  errors = {
-    axios: {
-      network_failed: new AxiosError("network_failed"),
-    },
-  };
-
-  /**
    * Setup stubbed dependencies and configure default input arguments for all
    * tests.
    *
@@ -43,9 +27,20 @@ export class Mock {
    */
   constructor() {
     this.sandbox = sinon.createSandbox();
-    this.axios = this.sandbox.stub(axios);
-    this.calls = sinon.stub(webapi.WebClient.prototype, "apiCall");
-    this.core = this.sandbox.stub(core);
+    this.calls = this.sandbox.stub(webapi.WebClient.prototype, "apiCall");
+    this.core = {
+      debug: this.sandbox.stub(),
+      error: this.sandbox.stub(),
+      getInput: this.sandbox.stub(),
+      getBooleanInput: this.sandbox.stub(),
+      info: this.sandbox.stub(),
+      isDebug: this.sandbox.stub(),
+      setFailed: this.sandbox.stub(),
+      setOutput: this.sandbox.stub(),
+      setSecret: this.sandbox.stub(),
+      warning: this.sandbox.stub(),
+    };
+    this.fetch = this.sandbox.stub(globalThis, "fetch");
     this.fs = this.sandbox.stub(fs);
     this.webapi = {
       WebClient: function () {
@@ -53,6 +48,10 @@ export class Mock {
           ok: true,
         });
       },
+    };
+    this.webhook = {
+      incoming: this.sandbox.stub(webhook.IncomingWebhook.prototype, "send"),
+      trigger: this.sandbox.stub(webhook.WebhookTrigger.prototype, "send"),
     };
     this.core.getInput.withArgs("errors").returns("false");
     this.core.getInput.withArgs("retries").returns("5");
@@ -63,9 +62,27 @@ export class Mock {
    */
   reset() {
     this.sandbox.reset();
-    this.axios.post.resetHistory();
     this.calls.resetHistory();
+    this.core.debug.reset();
+    this.core.error.reset();
     this.core.getInput.reset();
+    this.core.getBooleanInput.reset();
+    this.core.info.reset();
+    this.core.isDebug.reset();
+    this.core.setFailed.reset();
+    this.core.setOutput.reset();
+    this.core.setSecret.reset();
+    this.core.warning.reset();
+    this.fetch.reset();
+    this.webapi = {
+      WebClient: function () {
+        this.apiCall = () => ({
+          ok: true,
+        });
+      },
+    };
+    this.webhook.incoming.resetHistory();
+    this.webhook.trigger.resetHistory();
     this.core.getInput.withArgs("errors").returns("false");
     this.core.getInput.withArgs("retries").returns("5");
     process.env.SLACK_TOKEN = "";

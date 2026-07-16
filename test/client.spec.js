@@ -1,7 +1,6 @@
-import core from "@actions/core";
+import assert from "node:assert";
+import { beforeEach, describe, it } from "node:test";
 import webapi from "@slack/web-api";
-import errors from "@slack/web-api/dist/errors.js";
-import { assert } from "chai";
 import sinon from "sinon";
 import Client from "../src/client.js";
 import Config from "../src/config.js";
@@ -21,7 +20,7 @@ describe("client", () => {
        * @type {Config}
        */
       const config = {
-        core: core,
+        core: mocks.core,
         inputs: {
           token: "xoxb-example",
         },
@@ -31,9 +30,9 @@ describe("client", () => {
         assert.fail("Failed to throw for missing input");
       } catch (err) {
         if (err instanceof SlackError) {
-          assert.include(err.message, "No API method was provided for use");
+          assert.ok(err.message.includes("No API method was provided for use"));
         } else {
-          assert.fail("Failed to throw a SlackError", err);
+          assert.fail(err);
         }
       }
     });
@@ -43,7 +42,7 @@ describe("client", () => {
        * @type {Config}
        */
       const config = {
-        core: core,
+        core: mocks.core,
         inputs: {
           method: "chat.postMessage",
         },
@@ -54,41 +53,110 @@ describe("client", () => {
         assert.fail("Failed to throw for missing input");
       } catch (err) {
         if (err instanceof SlackError) {
-          assert.include(err.message, "No token was provided to post with");
+          assert.ok(err.message.includes("No token was provided to post with"));
         } else {
-          assert.fail("Failed to throw a SlackError", err);
+          assert.fail(err);
         }
       }
     });
+  });
 
-    it("uses input arguments when constructing the web api client", async () => {
-      const spy = sinon.spy(mocks.webapi, "WebClient");
+  describe("api", async () => {
+    it("uses arguments to send to a slack api method", async () => {
+      const apis = sinon.stub().resolves({ ok: true });
+      const constructors = sinon
+        .stub(mocks.webapi, "WebClient")
+        .returns({ apiCall: apis });
       /**
        * @type {Config}
        */
       const config = {
         content: {
-          values: {},
+          values: {
+            channel: "CHANNELHERE",
+            timestamp: "1234567890.000000",
+          },
         },
-        core: core,
-        logger: new Logger(core).logger,
+        core: mocks.core,
+        logger: new Logger(mocks.core).logger,
         inputs: {
-          api: "http://localhost:8080/api",
           method: "pins.add",
-          retries: "10",
           token: "xoxb-example-002",
         },
         webapi: mocks.webapi,
       };
       await new Client().post(config);
-      assert.isTrue(spy.calledWithNew());
-      assert.isTrue(
-        spy.calledWith("xoxb-example-002", {
-          agent: undefined,
+      assert.ok(constructors.calledWithNew());
+      assert.ok(
+        constructors.calledWith("xoxb-example-002", {
+          fetch: undefined,
+          allowAbsoluteUrls: false,
+          logger: config.logger,
+          retryConfig: webapi.retryPolicies.fiveRetriesInFiveMinutes,
+          slackApiUrl: undefined,
+        }),
+      );
+      assert.ok(apis.calledOnce);
+      assert.ok(
+        apis.calledWith("pins.add", {
+          channel: "CHANNELHERE",
+          timestamp: "1234567890.000000",
+        }),
+      );
+      assert.ok(config.core.setOutput.calledWith("ok", true));
+    });
+
+    it("uses arguments to send to a custom api method", async () => {
+      const apis = sinon.stub().resolves({ done: true, response: "Infinite" });
+      const constructors = sinon
+        .stub(mocks.webapi, "WebClient")
+        .returns({ apiCall: apis });
+      /**
+       * @type {Config}
+       */
+      const config = {
+        content: {
+          values: {
+            model: "llama3.2",
+            prompt: "How many sides does a circle have?",
+            stream: false,
+          },
+        },
+        core: mocks.core,
+        logger: new Logger(mocks.core).logger,
+        inputs: {
+          api: "http://localhost:11434/api/",
+          method: "generate",
+          retries: "10",
+          token: "ollamapassword",
+        },
+        webapi: mocks.webapi,
+      };
+      await new Client().post(config);
+      assert.ok(constructors.calledWithNew());
+      assert.ok(
+        constructors.calledWith("ollamapassword", {
+          fetch: undefined,
+          allowAbsoluteUrls: false,
           logger: config.logger,
           retryConfig: webapi.retryPolicies.tenRetriesInAboutThirtyMinutes,
-          slackApiUrl: "http://localhost:8080/api",
+          slackApiUrl: "http://localhost:11434/api/",
         }),
+      );
+      assert.ok(apis.calledOnce);
+      assert.ok(
+        apis.calledWith("generate", {
+          model: "llama3.2",
+          prompt: "How many sides does a circle have?",
+          stream: false,
+        }),
+      );
+      assert.ok(config.core.setOutput.calledWith("ok", undefined));
+      assert.ok(
+        config.core.setOutput.calledWith(
+          "response",
+          JSON.stringify({ done: true, response: "Infinite" }),
+        ),
       );
     });
   });
@@ -137,8 +205,8 @@ describe("client", () => {
         );
         assert.equal(mocks.core.setOutput.getCall(5).firstArg, "time");
         assert.equal(mocks.core.setOutput.getCalls().length, 6);
-      } catch (error) {
-        console.error(error);
+      } catch (err) {
+        console.error(err);
         assert.fail("Unexpected error when calling the method");
       }
     });
@@ -175,8 +243,8 @@ describe("client", () => {
         assert.equal(mocks.core.setOutput.getCall(2).lastArg, "C0101010101");
         assert.equal(mocks.core.setOutput.getCall(3).firstArg, "time");
         assert.equal(mocks.core.setOutput.getCalls().length, 4);
-      } catch (error) {
-        console.error(error);
+      } catch (err) {
+        console.error(err);
         assert.fail("Unexpected error when calling the method");
       }
     });
@@ -208,8 +276,8 @@ describe("client", () => {
         );
         assert.equal(mocks.core.setOutput.getCall(2).firstArg, "time");
         assert.equal(mocks.core.setOutput.getCalls().length, 3);
-      } catch (error) {
-        console.error(error);
+      } catch (err) {
+        console.error(err);
         assert.fail("Unexpected error when calling the method");
       }
     });
@@ -217,27 +285,18 @@ describe("client", () => {
 
   describe("failure", () => {
     it("errors when the request to the api cannot be sent correct", async () => {
-      /**
-       * @type {webapi.WebAPICallError}
-       */
-      const response = {
-        code: "slack_webapi_request_error",
-        data: {
-          error: "unexpected_request_failure",
-          message: "Something bad happened!",
-        },
-      };
+      const response = new Error("Something bad happened!");
       try {
         mocks.core.getInput.reset();
         mocks.core.getBooleanInput.withArgs("errors").returns(true);
         mocks.core.getInput.withArgs("method").returns("chat.postMessage");
         mocks.core.getInput.withArgs("token").returns("xoxb-example");
         mocks.core.getInput.withArgs("payload").returns(`"text": "hello"`);
-        mocks.calls.rejects(errors.requestErrorWithOriginal(response, true));
+        mocks.calls.rejects(new webapi.WebAPIRequestError(response));
         await send(mocks.core);
         assert.fail("Expected an error but none was found");
-      } catch (error) {
-        assert.isTrue(mocks.core.setFailed.called);
+      } catch (_err) {
+        assert.ok(mocks.core.setFailed.called);
         assert.equal(mocks.core.setOutput.getCall(0).firstArg, "ok");
         assert.equal(mocks.core.setOutput.getCall(0).lastArg, false);
         assert.equal(mocks.core.setOutput.getCall(1).firstArg, "response");
@@ -251,36 +310,29 @@ describe("client", () => {
     });
 
     it("errors when the http portion of the request fails to send", async () => {
-      /**
-       * @type {import("axios").AxiosResponse}
-       */
-      const response = {
-        code: "slack_webapi_http_error",
-        headers: {
+      const response = new webapi.WebAPIHTTPError(
+        500,
+        "Internal Server Error",
+        {
           authorization: "none",
         },
-        data: {
-          ok: false,
-          error: "unknown_http_method",
-        },
-      };
+        { ok: false, error: "unknown_http_method" },
+      );
       try {
         mocks.core.getInput.withArgs("method").returns("chat.postMessage");
         mocks.core.getInput.withArgs("token").returns("xoxb-example");
         mocks.core.getInput.withArgs("payload").returns(`"text": "hello"`);
-        mocks.calls.rejects(errors.httpErrorFromResponse(response));
+        mocks.calls.rejects(response);
         await send(mocks.core);
         assert.fail("Expected an error but none was found");
-      } catch (error) {
-        assert.isFalse(mocks.core.setFailed.called);
+      } catch (_err) {
+        assert.strictEqual(mocks.core.setFailed.called, false);
         assert.equal(mocks.core.setOutput.getCall(0).firstArg, "ok");
         assert.equal(mocks.core.setOutput.getCall(0).lastArg, false);
         assert.equal(mocks.core.setOutput.getCall(1).firstArg, "response");
-        response.body = response.data;
-        response.data = undefined;
-        assert.deepEqual(
-          mocks.core.setOutput.getCall(1).lastArg,
-          JSON.stringify(response),
+        assert.equal(
+          JSON.parse(mocks.core.setOutput.getCall(1).lastArg).statusCode,
+          500,
         );
         assert.equal(mocks.core.setOutput.getCall(2).firstArg, "time");
         assert.equal(mocks.core.setOutput.getCalls().length, 3);
@@ -288,27 +340,18 @@ describe("client", () => {
     });
 
     it("errors when the payload arguments are invalid for the api", async () => {
-      /**
-       * @type {webapi.WebAPICallError}
-       */
-      const response = {
-        code: "slack_webapi_platform_error",
-        data: {
-          ok: false,
-          error: "missing_channel",
-        },
-      };
+      const response = { ok: false, error: "missing_channel" };
       try {
         mocks.core.getInput.reset();
         mocks.core.getBooleanInput.withArgs("errors").returns(true);
         mocks.core.getInput.withArgs("method").returns("chat.postMessage");
         mocks.core.getInput.withArgs("token").returns("xoxb-example");
         mocks.core.getInput.withArgs("payload").returns(`"text": "hello"`);
-        mocks.calls.rejects(errors.platformErrorFromResult(response));
+        mocks.calls.rejects(new webapi.WebAPIPlatformError(response));
         await send(mocks.core);
         assert.fail("Expected an error but none was found");
-      } catch (error) {
-        assert.isTrue(mocks.core.setFailed.called);
+      } catch (_err) {
+        assert.ok(mocks.core.setFailed.called);
         assert.equal(mocks.core.setOutput.getCall(0).firstArg, "ok");
         assert.equal(mocks.core.setOutput.getCall(0).lastArg, false);
         assert.equal(mocks.core.setOutput.getCall(1).firstArg, "response");
@@ -322,22 +365,16 @@ describe("client", () => {
     });
 
     it("returns the api error and details without a exit failing", async () => {
-      const response = {
-        code: "slack_webapi_platform_error",
-        data: {
-          ok: false,
-          error: "missing_channel",
-        },
-      };
+      const response = { ok: false, error: "missing_channel" };
       try {
         mocks.core.getInput.withArgs("method").returns("chat.postMessage");
         mocks.core.getInput.withArgs("token").returns("xoxb-example");
         mocks.core.getInput.withArgs("payload").returns(`"text": "hello"`);
-        mocks.calls.rejects(errors.platformErrorFromResult(response));
+        mocks.calls.rejects(new webapi.WebAPIPlatformError(response));
         await send(mocks.core);
         assert.fail("Expected an error but none was found");
-      } catch (error) {
-        assert.isFalse(mocks.core.setFailed.called);
+      } catch (_err) {
+        assert.strictEqual(mocks.core.setFailed.called, false);
         assert.equal(mocks.core.setOutput.getCall(0).firstArg, "ok");
         assert.equal(mocks.core.setOutput.getCall(0).lastArg, false);
         assert.equal(mocks.core.setOutput.getCall(1).firstArg, "response");
@@ -351,61 +388,24 @@ describe("client", () => {
     });
 
     it("errors if rate limit responses are returned after retries", async () => {
-      const response = {
-        code: "slack_webapi_rate_limited_error",
-        retryAfter: 12,
-      };
       try {
         mocks.core.getInput.withArgs("method").returns("chat.postMessage");
         mocks.core.getInput.withArgs("token").returns("xoxb-example");
         mocks.core.getInput.withArgs("payload").returns(`"text": "hello"`);
-        mocks.calls.rejects(errors.rateLimitedErrorWithDelay(12));
+        mocks.calls.rejects(new webapi.WebAPIRateLimitedError(12));
         await send(mocks.core);
         assert.fail("Expected an error but none was found");
-      } catch (error) {
-        assert.isFalse(mocks.core.setFailed.called);
+      } catch (_err) {
+        assert.strictEqual(mocks.core.setFailed.called, false);
         assert.equal(mocks.core.setOutput.getCall(0).firstArg, "ok");
         assert.equal(mocks.core.setOutput.getCall(0).lastArg, false);
         assert.equal(mocks.core.setOutput.getCall(1).firstArg, "response");
-        assert.deepEqual(
-          mocks.core.setOutput.getCall(1).lastArg,
-          JSON.stringify(response),
+        assert.equal(
+          JSON.parse(mocks.core.setOutput.getCall(1).lastArg).retryAfter,
+          12,
         );
         assert.equal(mocks.core.setOutput.getCall(2).firstArg, "time");
         assert.equal(mocks.core.setOutput.getCalls().length, 3);
-      }
-    });
-  });
-
-  describe("proxies", () => {
-    it("sets up the proxy agent for the provided https proxy", async () => {
-      const proxy = "https://example.com";
-      mocks.core.getInput.withArgs("method").returns("chat.postMessage");
-      mocks.core.getInput.withArgs("proxy").returns(proxy);
-      mocks.core.getInput.withArgs("token").returns("xoxb-example");
-      const config = new Config(mocks.core);
-      const client = new Client();
-      const { httpsAgent, proxy: proxying } = client.proxies(config);
-      assert.deepEqual(httpsAgent.proxy, new URL(proxy));
-      assert.isNotFalse(proxying);
-    });
-
-    it("fails to configure proxies with an invalid proxied url", async () => {
-      const proxy = "https://";
-      mocks.core.getInput.withArgs("method").returns("chat.postMessage");
-      mocks.core.getInput.withArgs("proxy").returns(proxy);
-      mocks.core.getInput.withArgs("token").returns("xoxb-example");
-      try {
-        const config = new Config(mocks.core);
-        const client = new Client();
-        client.proxies(config);
-        assert.fail("An invalid proxy URL was not thrown as error!");
-      } catch (err) {
-        if (err instanceof SlackError) {
-          assert.include(err.message, "Failed to configure the HTTPS proxy");
-        } else {
-          assert.fail("Failed to throw a SlackError", err);
-        }
       }
     });
   });
@@ -421,14 +421,14 @@ describe("client", () => {
     });
 
     it('does not attempt retries when "0" is set', async () => {
-      const webhook = new Client();
-      const result = webhook.retries("0");
+      const client = new Client();
+      const result = client.retries("0");
       assert.equal(result.retries, 0);
     });
 
     it('attempts a default amount of "5" retries', async () => {
-      const webhook = new Client();
-      const result = webhook.retries("5");
+      const client = new Client();
+      const result = client.retries("5");
       assert.equal(
         result.retries,
         webapi.retryPolicies.fiveRetriesInFiveMinutes.retries,
@@ -440,8 +440,8 @@ describe("client", () => {
     });
 
     it('attempts "10" retries in around "30" minutes', async () => {
-      const webhook = new Client();
-      const result = webhook.retries("10");
+      const client = new Client();
+      const result = client.retries("10");
       assert.equal(
         result.retries,
         webapi.retryPolicies.tenRetriesInAboutThirtyMinutes.retries,
@@ -453,8 +453,8 @@ describe("client", () => {
     });
 
     it('attempts a "rapid " burst of "12" retries in seconds', async () => {
-      const webhook = new Client();
-      const result = webhook.retries("rapid ");
+      const client = new Client();
+      const result = client.retries("rapid ");
       assert.equal(
         result.retries,
         webapi.retryPolicies.rapidRetryPolicy.retries,
@@ -463,8 +463,8 @@ describe("client", () => {
     });
 
     it('attempts a "RAPID" burst of "12" retries in seconds', async () => {
-      const webhook = new Client();
-      const result = webhook.retries("RAPID");
+      const client = new Client();
+      const result = client.retries("RAPID");
       assert.equal(
         result.retries,
         webapi.retryPolicies.rapidRetryPolicy.retries,
